@@ -105,4 +105,44 @@ mod tests {
             assert!(seen.insert(ic.glyph()), "{ic:?}");
         }
     }
+
+    fn be16(b: &[u8], o: usize) -> i32 {
+        i16::from_be_bytes([b[o], b[o + 1]]) as i32
+    }
+    fn be32(b: &[u8], o: usize) -> usize {
+        u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as usize
+    }
+
+    /// A renderer places a glyph at its left side bearing, so `lsb` must equal the outline's `xMin`
+    /// (`tools/subset_lucide.py` sets it), and the advance stays 1000 so the icon is centred.
+    #[test]
+    fn font_side_bearings_match_the_outlines() {
+        let f: &[u8] = include_bytes!("../assets/fonts/Lucide-subset.ttf");
+        let n = u16::from_be_bytes([f[4], f[5]]) as usize;
+        let table = |tag: &[u8; 4]| -> usize {
+            (0..n).map(|i| 12 + i * 16).find(|&o| &f[o..o + 4] == tag).map(|o| be32(f, o + 8)).unwrap()
+        };
+        let (head, hhea, hmtx, loca, glyf) = (table(b"head"), table(b"hhea"), table(b"hmtx"), table(b"loca"), table(b"glyf"));
+        let long_loca = be16(f, head + 50) != 0;
+        let metrics = be16(f, hhea + 34) as usize & 0xFFFF;
+        let glyphs = be32(f, table(b"maxp") + 4) >> 16;
+        let mut checked = 0;
+        for g in 0..glyphs {
+            let off = |i: usize| if long_loca { be32(f, loca + i * 4) } else { (be16(f, loca + i * 2) as usize & 0xFFFF) * 2 };
+            if off(g) == off(g + 1) {
+                continue; // empty glyph (.notdef)
+            }
+            let x_min = be16(f, glyf + off(g) + 2);
+            // Glyphs past `metrics` share the last advance and keep only their lsb, in a plain array after the metrics.
+            let (adv, lsb) = if g < metrics {
+                (be16(f, hmtx + g * 4) & 0xFFFF, be16(f, hmtx + g * 4 + 2))
+            } else {
+                (be16(f, hmtx + (metrics - 1) * 4) & 0xFFFF, be16(f, hmtx + metrics * 4 + (g - metrics) * 2))
+            };
+            assert_eq!(lsb, x_min, "glyph {g}");
+            assert_eq!(adv, 1000, "glyph {g}");
+            checked += 1;
+        }
+        assert_eq!(checked, 13);
+    }
 }
