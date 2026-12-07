@@ -26,22 +26,7 @@ pub fn hover_fill(ui: &Ui, id: egui::Id, hovered: bool, p: &Pal) -> Color32 {
     theme::alpha(selected_fill(p), (theme::fade(ui, id.with("hover"), hovered) * 255.0) as u8)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Icon {
-    Today,
-    Calendar,
-    Trends,
-    Apps,
-    Tag,
-    Limit,
-    Gear,
-    Left,
-    Right,
-    Close,
-    Trash,
-    Edit,
-    Check,
-}
+pub use crate::icons::Icon;
 
 /// Points of an arc around `c`, angles in radians measured clockwise from 12 o'clock.
 pub fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32, steps: usize) -> Vec<Pos2> {
@@ -53,90 +38,14 @@ pub fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32, steps: usize) -> Vec<Pos2> 
         .collect()
 }
 
-/// Draws a line icon centred at `c` within a `size` box. Stroke 1.5, never its own colour.
+/// Draws a Lucide icon centred at `c` within a `size` box (see `icons.rs`).
 pub fn icon(p: &Painter, ic: Icon, c: Pos2, size: f32, col: Color32) {
-    let s = size / 2.0;
-    let st = Stroke::new(1.5, col);
-    let line = |a: Pos2, b: Pos2| p.line_segment([a, b], st);
-    match ic {
-        Icon::Today => {
-            p.circle_stroke(c, s * 0.82, st);
-            line(c, c + vec2(0.0, -s * 0.5));
-            line(c, c + vec2(s * 0.38, s * 0.22));
-        }
-        Icon::Calendar => {
-            let r = Rect::from_center_size(c + vec2(0.0, s * 0.1), vec2(s * 1.7, s * 1.5));
-            p.rect_stroke(r, 2.5, st, StrokeKind::Inside);
-            line(pos2(r.left(), r.top() + s * 0.5), pos2(r.right(), r.top() + s * 0.5));
-            line(pos2(r.left() + s * 0.5, r.top() - s * 0.3), pos2(r.left() + s * 0.5, r.top() + s * 0.2));
-            line(pos2(r.right() - s * 0.5, r.top() - s * 0.3), pos2(r.right() - s * 0.5, r.top() + s * 0.2));
-        }
-        Icon::Trends => {
-            let base = c.y + s * 0.8;
-            line(pos2(c.x - s * 0.85, base), pos2(c.x + s * 0.85, base));
-            for (dx, h) in [(-0.55, 0.7), (0.0, 1.3), (0.55, 1.0)] {
-                let x = c.x + s * dx;
-                p.rect_filled(Rect::from_min_max(pos2(x - s * 0.17, base - s * h), pos2(x + s * 0.17, base - 1.5)), 1.5, col);
-            }
-        }
-        Icon::Apps => {
-            for (dx, dy) in [(-0.45, -0.45), (0.45, -0.45), (-0.45, 0.45), (0.45, 0.45)] {
-                let r = Rect::from_center_size(c + vec2(s * dx, s * dy), vec2(s * 0.7, s * 0.7));
-                p.rect_stroke(r, 2.0, st, StrokeKind::Inside);
-            }
-        }
-        Icon::Tag => {
-            let pts = vec![c + vec2(-s * 0.8, -s * 0.1), c + vec2(-s * 0.1, -s * 0.8), c + vec2(s * 0.8, -s * 0.8), c + vec2(s * 0.8, s * 0.1), c + vec2(s * 0.1, s * 0.8)];
-            p.add(Shape::closed_line(pts, st));
-            p.circle_filled(c + vec2(s * 0.35, -s * 0.35), s * 0.14, col);
-        }
-        Icon::Limit => {
-            let top = c.y - s * 0.8;
-            let bot = c.y + s * 0.8;
-            line(pos2(c.x - s * 0.6, top), pos2(c.x + s * 0.6, top));
-            line(pos2(c.x - s * 0.6, bot), pos2(c.x + s * 0.6, bot));
-            p.add(Shape::line(vec![pos2(c.x - s * 0.45, top), pos2(c.x - s * 0.45, top + s * 0.3), pos2(c.x, c.y), pos2(c.x - s * 0.45, bot - s * 0.3), pos2(c.x - s * 0.45, bot)], PathStroke::new(1.5, col)));
-            p.add(Shape::line(vec![pos2(c.x + s * 0.45, top), pos2(c.x + s * 0.45, top + s * 0.3), pos2(c.x, c.y), pos2(c.x + s * 0.45, bot - s * 0.3), pos2(c.x + s * 0.45, bot)], PathStroke::new(1.5, col)));
-        }
-        Icon::Gear => {
-            p.circle_stroke(c, s * 0.38, st);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
-                let d = vec2(a.cos(), a.sin());
-                line(c + d * (s * 0.68), c + d * (s * 0.98));
-            }
-            p.circle_stroke(c, s * 0.7, st);
-        }
-        Icon::Left => {
-            line(c + vec2(s * 0.25, -s * 0.6), c + vec2(-s * 0.3, 0.0));
-            line(c + vec2(-s * 0.3, 0.0), c + vec2(s * 0.25, s * 0.6));
-        }
-        Icon::Right => {
-            line(c + vec2(-s * 0.25, -s * 0.6), c + vec2(s * 0.3, 0.0));
-            line(c + vec2(s * 0.3, 0.0), c + vec2(-s * 0.25, s * 0.6));
-        }
-        Icon::Close => {
-            line(c + vec2(-s * 0.5, -s * 0.5), c + vec2(s * 0.5, s * 0.5));
-            line(c + vec2(-s * 0.5, s * 0.5), c + vec2(s * 0.5, -s * 0.5));
-        }
-        Icon::Trash => {
-            line(c + vec2(-s * 0.7, -s * 0.5), c + vec2(s * 0.7, -s * 0.5));
-            line(c + vec2(-s * 0.2, -s * 0.5), c + vec2(-s * 0.2, -s * 0.8));
-            line(c + vec2(s * 0.2, -s * 0.5), c + vec2(s * 0.2, -s * 0.8));
-            line(c + vec2(-s * 0.2, -s * 0.8), c + vec2(s * 0.2, -s * 0.8));
-            p.rect_stroke(Rect::from_min_max(c + vec2(-s * 0.5, -s * 0.5), c + vec2(s * 0.5, s * 0.85)), 2.0, st, StrokeKind::Inside);
-        }
-        Icon::Edit => {
-            line(c + vec2(-s * 0.7, s * 0.7), c + vec2(s * 0.6, -s * 0.6));
-            line(c + vec2(-s * 0.7, s * 0.7), c + vec2(-s * 0.7, s * 0.3));
-            line(c + vec2(-s * 0.7, s * 0.7), c + vec2(-s * 0.3, s * 0.7));
-            line(c + vec2(s * 0.2, -s * 0.8), c + vec2(s * 0.8, -s * 0.2));
-        }
-        Icon::Check => {
-            line(c + vec2(-s * 0.55, 0.0), c + vec2(-s * 0.15, s * 0.45));
-            line(c + vec2(-s * 0.15, s * 0.45), c + vec2(s * 0.6, -s * 0.45));
-        }
-    }
+    crate::icons::paint(p, ic, c, size, col);
+}
+
+/// Icon size inside a square button: 16 px in the usual 32 px button, up to 20 in larger ones.
+fn icon_px(button: f32) -> f32 {
+    (button * 0.5).clamp(16.0, 20.0)
 }
 
 /// Square icon button; a raised fill fades in on hover.
@@ -144,7 +53,7 @@ pub fn icon_button(ui: &mut Ui, ic: Icon, size: f32, p: &Pal) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let t = theme::fade(ui, resp.id.with("hover"), resp.hovered());
     ui.painter().rect_filled(rect, theme::R_CONTROL, theme::alpha(p.raised, (t * 255.0) as u8));
-    icon(ui.painter(), ic, rect.center(), size * 0.55, theme::mix(p.muted, p.text, t));
+    icon(ui.painter(), ic, rect.center(), icon_px(size), theme::mix(p.muted, p.text, t));
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -154,7 +63,7 @@ pub fn icon_button_on(ui: &mut Ui, ic: Icon, size: f32, enabled: bool, p: &Pal) 
         return icon_button(ui, ic, size, p);
     }
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    icon(ui.painter(), ic, rect.center(), size * 0.55, theme::alpha(p.muted, 90));
+    icon(ui.painter(), ic, rect.center(), icon_px(size), theme::alpha(p.muted, 90));
     resp
 }
 

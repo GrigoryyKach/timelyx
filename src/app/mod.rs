@@ -141,6 +141,7 @@ impl App {
         }
         theme::set_accent(ACCENT);
         theme::install(&cc.egui_ctx, cfg.theme);
+        crate::icons::install(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| s.spacing.interact_size.y = widgets::ROW_BTN_H);
         let lang = i18n::resolve(cfg.language.as_deref());
         let mut cfg_dirty = None;
