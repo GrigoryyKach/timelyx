@@ -67,6 +67,9 @@ Stored in `%APPDATA%\Timelyx\` on Windows and `~/.config/Timelyx/` on Linux:
 |---|---|
 | `timelyx.db` (+ `-wal`, `-shm`) | Sessions, programs, sites, custom categories and limits |
 | `config.json` | Settings, window size |
+| `timelyx-before-1.2.db` | Only after updating from 1.1 or older: a copy of the database made before duplicate programs were merged. It is deleted after 14 days, or with "Delete all data" |
+
+A program is recognised by its standard name, not by the path of its executable, so an update of a Microsoft Store app, a new `app-1.2.3` folder or the same program installed in two places all count as one row. Programs whose executable name says nothing (`launcher.exe`, `game.exe`) are told apart by their folder and shown like "Launcher (Foo)". Version 1.2 merges the rows that older versions split, adding up their time (the number of sessions and the recorded time are checked before the change is kept).
 
 Set `TIMELYX_DATA_DIR` to use another folder (tests, screenshots). A test instance (a data folder override) also uses its own single-instance endpoints, its own autostart location and never shows notifications.
 

@@ -93,11 +93,11 @@ const EVENING: &[(Act, u32)] = &[
 fn target_of(db: &Db, act: Act) -> Option<(i64, Option<i64>)> {
     match act {
         Act::App(exe) => {
-            let a = db.app_for(exe, &rules::display_name(exe), rules::classify(exe)).ok()?;
+            let a = db.app_for(exe, &rules::app_name(exe), rules::classify(exe)).ok()?;
             Some((a.id, None))
         }
         Act::Site(name) => {
-            let a = db.app_for(CHROME, &rules::display_name(CHROME), cats::BROWSER).ok()?;
+            let a = db.app_for(CHROME, &rules::app_name(CHROME), cats::BROWSER).ok()?;
             let s = db.site_for(name, sites::default_category(name)).ok()?;
             Some((a.id, Some(s.id)))
         }
@@ -159,7 +159,7 @@ pub fn fill(dir: &Path) {
             if let Ok(a) = db.app_for(STEAM, "Steam", cats::GAMES) {
                 rows.push((day + (start - 4) * 60, day + start * 60, a.id, None));
             }
-            if let Ok(g) = db.app_for(game, &rules::display_name(game), rules::classify(game)) {
+            if let Ok(g) = db.app_for(game, &rules::app_name(game), rules::classify(game)) {
                 rows.push((day + start * 60, day + (start + len) * 60, g.id, None));
             }
         } else {

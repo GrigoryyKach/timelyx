@@ -273,9 +273,174 @@ pub fn display_name(path: &str) -> String {
     }
 }
 
+/// Executable names that say nothing about the program: two different programs can ship a `launcher.exe`.
+const GENERIC: &[&str] = &[
+    "launcher", "game", "app", "main", "start", "client", "setup", "install", "installer", "update", "updater", "browser", "run", "play",
+    "loader", "bootstrap", "bootstrapper", "server", "service", "helper", "agent", "uninstall", "uninstaller", "unins000", "config",
+    "application", "program",
+];
+
+/// Folders that are part of a layout, not the name of a program: skipped when looking for the program folder.
+const SKIP_DIRS: &[&str] = &[
+    "bin", "bin64", "bin32", "x64", "x86", "x86_64", "amd64", "arm64", "win64", "win32", "binaries", "release", "debug", "app", "apps",
+    "current", "application", "lib", "libs", "resources", "live", "game", "shipping", "dist", "out", "target", "build",
+];
+
+/// Folders above which no program name can be found.
+const BOUNDARY_DIRS: &[&str] = &[
+    "program files", "program files (x86)", "programs", "appdata", "local", "roaming", "users", "usr", "opt", "home", "share", "system32",
+    "syswow64", "windows", "packages", "programdata", "mnt", "media",
+];
+
+/// Does a folder name look like a version (`1.2.3`, `app-1.2.3`, `v2`)?
+fn is_version_dir(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let n = n.strip_prefix("app-").or_else(|| n.strip_prefix("app_")).unwrap_or(&n);
+    let n = n.strip_prefix('v').unwrap_or(n);
+    !n.is_empty() && n.chars().any(|c| c.is_ascii_digit()) && n.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
+}
+
+/// The closest folder above the executable that names the program (never a version or a layout folder).
+/// For Microsoft Store packages it is the package name without version, architecture and publisher.
+fn program_folder(path: &str) -> String {
+    let norm = path.replace('\\', "/");
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts.len() < 2 {
+        return String::new();
+    }
+    let dirs = &parts[..parts.len() - 1];
+    if let Some(i) = dirs.iter().position(|d| d.eq_ignore_ascii_case("windowsapps")) {
+        if let Some(pkg) = dirs.get(i + 1) {
+            return pkg.split('_').next().unwrap_or(pkg).to_string();
+        }
+    }
+    for d in dirs.iter().rev() {
+        let l = d.to_lowercase();
+        if d.is_empty() || (d.len() == 2 && d.ends_with(':')) || is_version_dir(d) || SKIP_DIRS.contains(&l.as_str()) {
+            continue;
+        }
+        if BOUNDARY_DIRS.contains(&l.as_str()) {
+            return String::new();
+        }
+        return (*d).to_string();
+    }
+    String::new()
+}
+
+fn split_vim(path: &str) -> (&str, bool) {
+    match path.strip_suffix("#vim") {
+        Some(p) => (p, true),
+        None => (path, false),
+    }
+}
+
+fn is_generic(path: &str) -> bool {
+    let s = stem(path);
+    if s == "browser" {
+        return !lower_path(path).contains("yandex");
+    }
+    GENERIC.contains(&s.as_str())
+}
+
+/// What identifies a program in the database: the same for every version of it, every folder it is installed in and
+/// every executable that carries the same standard name. Executables with an uninformative name (`launcher`, `game`)
+/// are told apart by the program folder. A path ending in `#vim` is a terminal running an editor.
+pub fn app_key(path: &str) -> String {
+    let (p, vim) = split_vim(path);
+    let mut key = if is_generic(p) {
+        let folder = program_folder(p).to_lowercase();
+        if folder.is_empty() {
+            format!("exe:{}", stem(p))
+        } else {
+            format!("exe:{}@{}", stem(p), folder)
+        }
+    } else {
+        display_name(p).to_lowercase()
+    };
+    if vim {
+        key.push_str("#vim");
+    }
+    key
+}
+
+/// The name a program gets the first time it is seen (the user may rename it later).
+pub fn app_name(path: &str) -> String {
+    let (p, vim) = split_vim(path);
+    let mut name = display_name(p);
+    if is_generic(p) {
+        let folder = program_folder(p);
+        if !folder.is_empty() {
+            name = format!("{name} ({folder})");
+        }
+    }
+    if vim {
+        name.push_str(" (Vim)");
+    }
+    name
+}
+
+/// The name programs got before keys existed (for telling a rename by the user from a standard name).
+pub fn legacy_name(path: &str) -> String {
+    let (p, vim) = split_vim(path);
+    if vim {
+        format!("{} (Vim)", display_name(p))
+    } else {
+        display_name(p)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_key_merges_versions_and_folders() {
+        let same: &[&[&str]] = &[
+            &[
+                r"C:\Program Files\WindowsApps\Claude_6.28899.6.0_x64__pzs8sxrjxfjjc\app\claude.exe",
+                r"C:\Program Files\WindowsApps\Claude_18.19841.0.0_x64__pzs8sxrjxfjjc\app\claude.exe",
+                r"C:\Program Files\WindowsApps\Claude_18.35363.2.0_x64__pzs8sxrjxfjjc\app\claude.exe",
+            ],
+            &[
+                r"C:\Users\demo\AppData\Local\Discord\app-1.0.9269\Discord.exe",
+                r"C:\Users\demo\AppData\Local\Discord\app-1.0.9271\Discord.exe",
+            ],
+            &[
+                r"C:\Users\demo\AppData\Local\CapCut\Apps\9.8.0.4213\CapCut.exe",
+                r"C:\Users\demo\AppData\Local\CapCut\Apps\9.9.0.4252\CapCut.exe",
+            ],
+            &[r"C:\Users\demo\AppData\Roaming\NIMVORO\Apps\Planora\Planora.exe", r"E:\x\planora\target\release\Planora.exe"],
+            &[r"C:\Program Files (x86)\Epic Games\Launcher\EpicGamesLauncher.exe", r"C:\Users\demo\AppData\Local\EpicGamesLauncher.exe"],
+            &[r"D:\A\NIMVORO\nimvoro.exe", r"D:\_A\NIMVORO\nimvoro.exe"],
+            &[r"C:\Program Files\java-runtime-a\bin\javaw.exe", r"C:\Program Files\java-runtime-b\bin\javaw.exe"],
+            &[r"C:\Steam\steam.exe", r"C:\Steam\bin\cef\steamwebhelper.exe"],
+            &[r"C:\x\teams.exe", r"C:\y\ms-teams.exe"],
+            &["/usr/lib/code/code", "/opt/vscode/Code"],
+        ];
+        for g in same {
+            let k = app_key(g[0]);
+            for p in *g {
+                assert_eq!(app_key(p), k, "{p}");
+            }
+        }
+        assert_ne!(app_key(r"C:\x\vim.exe"), app_key(r"C:\x\vim.exe#vim"));
+        assert_eq!(app_name(r"C:\x\WindowsTerminal.exe#vim"), "Windows Terminal (Vim)");
+    }
+
+    #[test]
+    fn app_key_keeps_generic_executables_apart() {
+        let a = r"D:\Games\Foo Quest\game.exe";
+        let b = r"D:\Games\Bar Saga\bin\x64\game.exe";
+        assert_ne!(app_key(a), app_key(b));
+        assert_ne!(app_key(r"C:\Program Files\Foo\launcher.exe"), app_key(r"C:\Program Files\Bar\launcher.exe"));
+        assert_eq!(app_key(r"C:\Program Files\Foo\app-1.2.3\launcher.exe"), app_key(r"C:\Program Files\Foo\app-1.2.4\launcher.exe"));
+        assert_eq!(app_name(r"C:\Program Files\Foo\launcher.exe"), "Launcher (Foo)");
+        assert_eq!(app_name(b), "Game (Bar Saga)");
+        assert_eq!(app_name("/home/u/Games/Foo/bin/launcher"), "Launcher (Foo)");
+        assert_ne!(app_key("/home/u/Games/Foo/start"), app_key("/home/u/Games/Bar/start"));
+        // A plain browser.exe is not Yandex.
+        assert_ne!(app_key(r"C:\A\browser.exe"), app_key(r"C:\Yandex\YandexBrowser\Application\browser.exe"));
+    }
 
     #[test]
     fn stem_handles_both_separators_and_exe() {

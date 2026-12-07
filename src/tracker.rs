@@ -44,6 +44,8 @@ pub struct Tracker {
     db: Db,
     cfg: Config,
     apps: HashMap<String, AppRow>,
+    /// Latest path seen for each program key (the key is what the engine compares; the path names the row).
+    paths: HashMap<String, String>,
     sites: HashMap<String, SiteRow>,
     last_key: Option<Option<(String, String, bool)>>,
     /// The most recent resolved window with its display data, for the state the window process asks for.
@@ -61,7 +63,7 @@ pub struct Live {
 impl Tracker {
     pub fn new(db: Db, cfg: Config) -> Self {
         let engine = Engine::new(cfg.idle_secs());
-        Self { engine, db, cfg, apps: HashMap::new(), sites: HashMap::new(), last_key: None, live: None }
+        Self { engine, db, cfg, apps: HashMap::new(), paths: HashMap::new(), sites: HashMap::new(), last_key: None, live: None }
     }
 
     pub fn db(&self) -> &Db {
@@ -83,14 +85,23 @@ impl Tracker {
         self.last_key = None;
     }
 
-    fn app_row(&mut self, key: &str, exe: &str, vim: bool) -> Option<AppRow> {
-        if let Some(a) = self.apps.get(key) {
-            return Some(a.clone());
+    /// The row of a program. `path` is the executable path, with `#vim` appended for a terminal running an editor.
+    /// Returns the row and the program key.
+    fn app_row(&mut self, path: &str) -> Option<(AppRow, String)> {
+        let key = rules::app_key(path);
+        self.paths.insert(key.clone(), path.to_string());
+        if let Some(a) = self.apps.get(&key) {
+            if a.exe == path {
+                return Some((a.clone(), key));
+            }
         }
-        let (name, cat) = if vim { (format!("{} (Vim)", rules::display_name(exe)), cats::CODE) } else { (rules::display_name(exe), rules::classify(exe)) };
-        let row = self.db.app_for(key, &name, cat).ok()?;
-        self.apps.insert(key.to_string(), row.clone());
-        Some(row)
+        let cat = match path.strip_suffix("#vim") {
+            Some(_) => cats::CODE,
+            None => rules::classify(path),
+        };
+        let row = self.db.app_for(path, &rules::app_name(path), cat).ok()?;
+        self.apps.insert(key.clone(), row.clone());
+        Some((row, key))
     }
 
     fn site_row(&mut self, name: &str) -> Option<SiteRow> {
@@ -110,8 +121,8 @@ impl Tracker {
         }
         let browser = rules::is_browser(&raw.exe);
         let vim = !browser && rules::is_terminal(&raw.exe) && rules::title_looks_like_vim(&raw.title);
-        let key = if vim { format!("{}#vim", raw.exe) } else { raw.exe.clone() };
-        let mut app = self.app_row(&key, &raw.exe, vim)?;
+        let path = if vim { format!("{}#vim", raw.exe) } else { raw.exe.clone() };
+        let (mut app, key) = self.app_row(&path)?;
         // A program that is full screen and nothing else we know of is a game; remember it.
         if raw.fullscreen && app.category == cats::OTHER && !app.manual && !never_game(&raw.exe) {
             let _ = self.db.set_app_auto_category(app.id, cats::GAMES);
@@ -199,11 +210,8 @@ impl Tracker {
         let mut rows: Vec<(i64, i64, i64, Option<i64>)> = Vec::with_capacity(list.len());
         for s in list {
             // The cache may have been cleared by a reload while this session was open: look the program up again.
-            let (path, vim) = match s.target.exe.strip_suffix("#vim") {
-                Some(p) => (p.to_string(), true),
-                None => (s.target.exe.clone(), false),
-            };
-            let Some(app) = self.app_row(&s.target.exe, &path, vim).map(|a| a.id) else { continue };
+            let path = self.paths.get(&s.target.exe).cloned().unwrap_or_else(|| s.target.exe.clone());
+            let Some(app) = self.app_row(&path).map(|a| a.0.id) else { continue };
             let site = match &s.target.site {
                 Some(name) => match self.site_row(name) {
                     Some(r) => Some(r.id),
@@ -303,6 +311,23 @@ mod tests {
         assert_eq!(sites.len(), 1);
         assert_eq!(sites[0].name, sites::PRIVATE);
         assert!(sites.iter().all(|s| !s.name.to_lowercase().contains("secret")));
+    }
+
+    #[test]
+    fn a_new_version_of_a_program_mid_day_is_one_program() {
+        let mut t = tracker(Config::default());
+        let v1 = r"C:\Program Files\WindowsApps\Claude_18.1.0.0_x64__abc\app\claude.exe";
+        let v2 = r"C:\Program Files\WindowsApps\Claude_18.2.0.0_x64__abc\app\claude.exe";
+        t.focus(0, raw(v1, "a"));
+        t.focus(60, raw(CODE, "a"));
+        t.focus(120, raw(v2, "a"));
+        t.shutdown(180);
+        let apps = t.db().apps().unwrap();
+        assert_eq!(apps.iter().filter(|a| a.name == "Claude").count(), 1);
+        let claude = apps.iter().find(|a| a.name == "Claude").unwrap();
+        assert!(claude.exe.contains("18.2.0.0"));
+        let secs: i64 = t.db().rows(0, 1000).unwrap().iter().filter(|r| r.app_id == claude.id).map(|r| r.end - r.start).sum();
+        assert_eq!(secs, 120);
     }
 
     #[test]
