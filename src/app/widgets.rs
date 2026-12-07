@@ -26,7 +26,7 @@ pub fn hover_fill(ui: &Ui, id: egui::Id, hovered: bool, p: &Pal) -> Color32 {
     theme::alpha(selected_fill(p), (theme::fade(ui, id.with("hover"), hovered) * 255.0) as u8)
 }
 
-pub use crate::icons::Icon;
+pub use crate::lucide::Icon;
 
 /// Points of an arc around `c`, angles in radians measured clockwise from 12 o'clock.
 pub fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32, steps: usize) -> Vec<Pos2> {
@@ -38,9 +38,9 @@ pub fn arc_points(c: Pos2, r: f32, a0: f32, a1: f32, steps: usize) -> Vec<Pos2> 
         .collect()
 }
 
-/// Draws a Lucide icon centred at `c` within a `size` box (see `icons.rs`).
+/// Draws a Lucide icon centred at `c` within a `size` box (see `lucide.rs`).
 pub fn icon(p: &Painter, ic: Icon, c: Pos2, size: f32, col: Color32) {
-    crate::icons::paint(p, ic, c, size, col);
+    crate::lucide::paint(p, ic, c, size, col);
 }
 
 /// Icon size inside a square button: 16 px in the usual 32 px button, up to 20 in larger ones.

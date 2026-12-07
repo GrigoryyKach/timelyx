@@ -141,7 +141,6 @@ impl App {
         }
         theme::set_accent(ACCENT);
         theme::install(&cc.egui_ctx, cfg.theme);
-        crate::icons::install(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| s.spacing.interact_size.y = widgets::ROW_BTN_H);
         let lang = i18n::resolve(cfg.language.as_deref());
         let mut cfg_dirty = None;
@@ -591,11 +590,11 @@ impl App {
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         let rows = [
-            (Nav::Today, widgets::Icon::Today, t.nav_today),
-            (Nav::Trends, widgets::Icon::Trends, t.nav_trends),
-            (Nav::Apps, widgets::Icon::Apps, t.nav_apps),
+            (Nav::Today, widgets::Icon::Clock, t.nav_today),
+            (Nav::Trends, widgets::Icon::ChartColumn, t.nav_trends),
+            (Nav::Apps, widgets::Icon::LayoutGrid, t.nav_apps),
             (Nav::Categories, widgets::Icon::Tag, t.nav_categories),
-            (Nav::Limits, widgets::Icon::Limit, t.nav_limits),
+            (Nav::Limits, widgets::Icon::Hourglass, t.nav_limits),
         ];
         for (nav, ic, label) in rows {
             if nav_row(ui, p, ic, label, self.nav == nav).clicked() {
@@ -606,7 +605,7 @@ impl App {
         let h = ui.available_height();
         ui.add_space((h - 36.0 - 40.0).max(8.0));
         self.tracker_status(ui, p);
-        if nav_row(ui, p, widgets::Icon::Gear, t.nav_settings, self.nav == Nav::Settings).clicked() {
+        if nav_row(ui, p, widgets::Icon::Settings, t.nav_settings, self.nav == Nav::Settings).clicked() {
             self.go(Nav::Settings);
         }
     }

@@ -184,7 +184,7 @@ impl App {
             ui.horizontal(|ui| {
                 let can_prev = (pk.year, pk.month) > (pk.first_year, 1);
                 let can_next = (pk.year, pk.month) < cur;
-                if widgets::icon_button_on(ui, Icon::Left, 32.0, can_prev, p).on_hover_text(t.prev).clicked() {
+                if widgets::icon_button_on(ui, Icon::ChevronLeft, 32.0, can_prev, p).on_hover_text(t.prev).clicked() {
                     (pk.year, pk.month) = step_month(pk.year, pk.month, -1);
                 }
                 widgets::combo("pk-year", &pk.year.to_string(), 62.0).show_ui(ui, |ui| {
@@ -202,11 +202,11 @@ impl App {
                         }
                     }
                 });
-                if widgets::icon_button_on(ui, Icon::Right, 32.0, can_next, p).on_hover_text(t.next).clicked() {
+                if widgets::icon_button_on(ui, Icon::ChevronRight, 32.0, can_next, p).on_hover_text(t.next).clicked() {
                     (pk.year, pk.month) = step_month(pk.year, pk.month, 1);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button(ui, Icon::Close, 32.0, p).on_hover_text(t.close).clicked() {
+                    if widgets::icon_button(ui, Icon::X, 32.0, p).on_hover_text(t.close).clicked() {
                         close = true;
                     }
                 });
@@ -294,10 +294,10 @@ pub fn nav_bar(ui: &mut Ui, p: &Pal, t: &crate::strings::S, is_today: bool, can_
     if !is_today && widgets::btn(ui, t.today_label, theme::Btn::Secondary, p).clicked() {
         act = Some(DayAct::Today);
     }
-    if widgets::icon_button_on(ui, Icon::Right, 32.0, can_next, p).on_hover_text(t.next).clicked() {
+    if widgets::icon_button_on(ui, Icon::ChevronRight, 32.0, can_next, p).on_hover_text(t.next).clicked() {
         act = Some(DayAct::Next);
     }
-    if widgets::icon_button(ui, Icon::Left, 32.0, p).on_hover_text(t.prev).clicked() {
+    if widgets::icon_button(ui, Icon::ChevronLeft, 32.0, p).on_hover_text(t.prev).clicked() {
         act = Some(DayAct::Prev);
     }
     act

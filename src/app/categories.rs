@@ -116,10 +116,10 @@ impl App {
                             ui.painter().rect_filled(egui::Rect::from_center_size(r.left_center() + vec2(6.0, 0.0), vec2(12.0, 12.0)), 3.0, widgets::rgb(c.color));
                             ui.label(RichText::new(&c.name).font(theme::medium(14.0)).color(p.text));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if widgets::icon_button(ui, Icon::Trash, 32.0, p).on_hover_text(t.delete).clicked() {
+                                if widgets::icon_button(ui, Icon::Trash2, 32.0, p).on_hover_text(t.delete).clicked() {
                                     act = Some(Act::Delete(c.id.clone()));
                                 }
-                                if widgets::icon_button(ui, Icon::Edit, 32.0, p).on_hover_text(t.edit).clicked() {
+                                if widgets::icon_button(ui, Icon::Pencil, 32.0, p).on_hover_text(t.edit).clicked() {
                                     act = Some(Act::Edit(c.id.clone(), c.name.clone(), c.color));
                                 }
                                 theme::meta(ui, &t.items_in.replace("{n}", &self.cat.count_in(&c.id).to_string()), p);

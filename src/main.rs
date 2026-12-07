@@ -18,7 +18,7 @@ mod engine;
 mod fmt;
 #[allow(dead_code)]
 mod i18n;
-mod icons;
+mod lucide;
 mod ipc;
 #[allow(dead_code)]
 mod nimvoro;

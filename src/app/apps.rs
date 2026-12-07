@@ -236,14 +236,20 @@ impl App {
                 continue;
             }
             let on = self.apps_view.sort == col;
-            let arrow = if on { if self.apps_view.asc { " ↑" } else { " ↓" } } else { "" };
-            let text = format!("{label}{arrow}");
-            let g = ui.painter().layout_no_wrap(text.clone(), theme::medium(12.0), p.text2);
+            let g = ui.painter().layout_no_wrap(label.to_string(), theme::medium(12.0), p.text2);
             let gw = g.size().x;
-            let left = if right { head.left() + x - gw } else { head.left() + x };
-            let r = egui::Rect::from_min_size(pos2(left - 4.0, head.top()), vec2(gw + 8.0, 32.0));
+            // The sorted column carries a Lucide arrow after its label.
+            let arrow_w = if on { 16.0 } else { 0.0 };
+            let total = gw + arrow_w;
+            let left = if right { head.left() + x - total } else { head.left() + x };
+            let r = egui::Rect::from_min_size(pos2(left - 4.0, head.top()), vec2(total + 8.0, 32.0));
             let resp = ui.interact(r, ui.scope_id().with(("sort", label)), Sense::click());
-            ui.painter().text(pos2(left, head.center().y), Align2::LEFT_CENTER, text, theme::medium(12.0), if on { p.text } else { theme::mix(p.text2, p.text, theme::fade(ui, resp.id.with("h"), resp.hovered())) });
+            let col_color = if on { p.text } else { theme::mix(p.text2, p.text, theme::fade(ui, resp.id.with("h"), resp.hovered())) };
+            ui.painter().text(pos2(left, head.center().y), Align2::LEFT_CENTER, label, theme::medium(12.0), col_color);
+            if on {
+                let ic = if self.apps_view.asc { crate::lucide::Icon::ArrowUp } else { crate::lucide::Icon::ArrowDown };
+                crate::lucide::paint(ui.painter(), ic, pos2(left + gw + 10.0, head.center().y), 12.0, col_color);
+            }
             if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 *act = Some(Act::Sort(col));
             }

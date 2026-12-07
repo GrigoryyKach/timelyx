@@ -116,12 +116,12 @@ impl App {
                     new_span = Some(if i == 0 { Span::Week } else { Span::Month });
                 }
                 ui.add_space(8.0);
-                if widgets::icon_button(ui, Icon::Left, 32.0, p).on_hover_text(t.prev).clicked() {
+                if widgets::icon_button(ui, Icon::ChevronLeft, 32.0, p).on_hover_text(t.prev).clicked() {
                     step = -1;
                 }
                 ui.label(RichText::new(&m.label).font(theme::medium(15.0)).color(p.text));
                 let at_present = self.trends_view.offset >= 0;
-                if !at_present && widgets::icon_button(ui, Icon::Right, 32.0, p).on_hover_text(t.next).clicked() {
+                if !at_present && widgets::icon_button(ui, Icon::ChevronRight, 32.0, p).on_hover_text(t.next).clicked() {
                     step = 1;
                 }
                 if !at_present && widgets::btn(ui, t.this_period, Btn::Secondary, p).clicked() {

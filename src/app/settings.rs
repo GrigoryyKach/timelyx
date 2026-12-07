@@ -177,7 +177,7 @@ impl App {
                         let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 40.0, 28.0), Sense::click());
                         ui.painter().rect(r, 8.0, p.raised, Stroke::new(1.0, p.line), StrokeKind::Inside);
                         ui.painter().galley(egui::pos2(r.left() + 12.0, r.center().y - g.size().y / 2.0), g, p.text);
-                        widgets::icon(ui.painter(), widgets::Icon::Close, egui::pos2(r.right() - 14.0, r.center().y), 12.0, if resp.hovered() { p.text } else { p.muted });
+                        widgets::icon(ui.painter(), widgets::Icon::X, egui::pos2(r.right() - 14.0, r.center().y), 12.0, if resp.hovered() { p.text } else { p.muted });
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             remove = Some(i);
                         }

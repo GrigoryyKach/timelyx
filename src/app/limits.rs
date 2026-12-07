@@ -112,7 +112,7 @@ impl App {
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 12.0;
-                            if widgets::icon_button(ui, Icon::Trash, 32.0, p).on_hover_text(t.remove).clicked() {
+                            if widgets::icon_button(ui, Icon::Trash2, 32.0, p).on_hover_text(t.remove).clicked() {
                                 act = Some(Act::Remove(l.kind.clone(), l.target.clone()));
                             }
                             widgets::combo(("limit", &l.kind, &l.target), &minutes_label(lang, l.minutes), 130.0).show_ui(ui, |ui| {
