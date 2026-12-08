@@ -1,7 +1,7 @@
 //! Week and month: totals, stacked bars per day, the weekday-by-hour heatmap and the longest focus run.
 
 use super::charts::{self, BarDay};
-use super::data::{local_midnight, period_dates, Span};
+use super::data::{local_midnight, period_dates, same_wall_time, Span};
 use super::today::titled_card;
 use super::widgets::{self, Icon};
 use super::{page, App};
@@ -21,6 +21,11 @@ pub struct TrendsModel {
     pub bars: Vec<BarDay>,
     pub total: i64,
     pub prev_total: i64,
+    /// Days of the previous period that `prev_total` covers: all of them, or as many as have started in the
+    /// current one when that is not over yet.
+    pub prev_days: i64,
+    /// The previous period is cut at the same day and time as the current one has reached.
+    pub prev_partial: bool,
     pub days_counted: i64,
     pub by_cat: Vec<(String, i64)>,
     pub heat: [[i64; 24]; 7],
@@ -80,7 +85,8 @@ impl App {
             })
             .collect();
         let total = stats::total(&rows, from, to);
-        let prev_total = stats::total(&rows, prev_from, prev_to);
+        let win = prev_window(d0, d1, p0, p1, self.today, |day| same_wall_time(&chrono::Local, self.now, day));
+        let prev_total = stats::total(&rows, prev_from, win.end(prev_to));
         // Days that have started count for the average; a past period counts all of its days.
         let days_counted = days.iter().filter(|d| d.start <= self.now).count().max(1) as i64;
         let busiest = days.iter().filter(|d| d.total > 0).max_by_key(|d| d.total).map(|d| (d.start, d.total));
@@ -89,6 +95,8 @@ impl App {
             bars,
             total,
             prev_total,
+            prev_days: win.days,
+            prev_partial: win.partial,
             days_counted,
             by_cat: stats::by_category(&rows, from, to),
             heat: stats::heatmap(&chrono::Local, &rows, from, to),
@@ -133,16 +141,19 @@ impl App {
             // Four figures.
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.columns(4, |cols| {
-                let prev_name = if self.trends_view.span == Span::Week { t.vs_prev_week } else { t.vs_prev_month };
-                stat_card(&mut cols[0], p, t.total, &fmt::duration(self.lang, m.total), &match stats::change_percent(m.total, m.prev_total) {
-                    Some(c) => format!("{}{}% {}", if c > 0 { "+" } else { "" }, c, prev_name),
+                let basis = match (self.trends_view.span, m.prev_partial) {
+                    (Span::Week, false) => fmt::Basis::PrevWeek,
+                    (Span::Week, true) => fmt::Basis::PrevWeekToDate,
+                    (Span::Month, false) => fmt::Basis::PrevMonth,
+                    (Span::Month, true) => fmt::Basis::PrevMonthToDate,
+                };
+                let say = |c: Option<i32>| match c {
+                    Some(c) => fmt::change_text(self.lang, c, basis),
                     None => t.no_comparison.to_string(),
-                });
+                };
+                stat_card(&mut cols[0], p, t.total, &fmt::duration(self.lang, m.total), &say(stats::change_percent(m.total, m.prev_total)));
                 let avg = m.total / m.days_counted;
-                stat_card(&mut cols[1], p, t.avg_per_day, &fmt::duration(self.lang, avg), &match stats::change_percent(avg, m.prev_total / self.prev_days(&m)) {
-                    Some(c) => format!("{}{}% {}", if c > 0 { "+" } else { "" }, c, prev_name),
-                    None => t.no_comparison.to_string(),
-                });
+                stat_card(&mut cols[1], p, t.avg_per_day, &fmt::duration(self.lang, avg), &say(stats::change_percent(avg, m.prev_total / m.prev_days.max(1))));
                 match &m.focus {
                     Some(f) => {
                         let cat = self.cat.category(self.lang, &f.category);
@@ -207,14 +218,41 @@ impl App {
             self.trends_view.offset = 0;
         }
     }
+}
 
-    /// Number of days of the previous period, for its average.
-    fn prev_days(&self, m: &TrendsModel) -> i64 {
-        let span = self.trends_view.span;
-        let (p0, p1) = period_dates(span, self.trends_view.offset - 1, self.today, self.sunday_first());
-        let _ = m;
-        (p1 - p0).num_days().max(1)
+/// The part of the previous period a (possibly unfinished) period is compared with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrevWindow {
+    /// Days of the previous period that count for its average.
+    pub days: i64,
+    /// Cut at `cut`, not at the end of the previous period.
+    pub partial: bool,
+    cut: i64,
+}
+
+impl PrevWindow {
+    /// The end of the compared time: the cut, or `prev_to` for a whole period.
+    pub fn end(&self, prev_to: i64) -> i64 {
+        if self.partial { self.cut.min(prev_to) } else { prev_to }
     }
+}
+
+/// The current period `d0..d1` is compared with the previous one `p0..p1`. While the current one is still
+/// going, only as much of the previous one is taken as the current one has covered: the same number of days and
+/// the same time of the last day (`at(day)` is now on the clock, moved onto `day`). A finished period is compared
+/// with the whole previous one. Without this a week that is half over would be set against a whole week, and its
+/// average against the whole week's days.
+pub fn prev_window(d0: chrono::NaiveDate, d1: chrono::NaiveDate, p0: chrono::NaiveDate, p1: chrono::NaiveDate, today: chrono::NaiveDate, at: impl Fn(chrono::NaiveDate) -> i64) -> PrevWindow {
+    let full = PrevWindow { days: (p1 - p0).num_days().max(1), partial: false, cut: 0 };
+    if today < d0 || today >= d1 {
+        return full;
+    }
+    let elapsed = (today - d0).num_days();
+    let cut_day = p0 + chrono::Duration::days(elapsed);
+    if cut_day >= p1 {
+        return full;
+    }
+    PrevWindow { days: elapsed + 1, partial: true, cut: at(cut_day) }
 }
 
 fn period_label(lang: crate::i18n::Lang, span: Span, d0: chrono::NaiveDate, d1: chrono::NaiveDate) -> String {
@@ -228,9 +266,52 @@ fn period_label(lang: crate::i18n::Lang, span: Span, d0: chrono::NaiveDate, d1: 
 fn stat_card(ui: &mut Ui, p: &Pal, title: &str, value: &str, meta: &str) {
     theme::card(p).inner_margin(Margin::same(16)).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        ui.set_min_height(76.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         theme::hint(ui, title, p);
         ui.label(RichText::new(value).font(theme::mono(22.0)).color(p.text));
-        ui.add(egui::Label::new(RichText::new(meta).font(theme::reg(12.0)).color(p.muted)).truncate());
+        ui.add(egui::Label::new(RichText::new(meta).font(theme::reg(12.0)).color(p.muted)).wrap());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn a_week_in_progress_is_compared_with_the_same_part_of_the_previous_week() {
+        // Week of Mon 7 Dec; today is Wed 9 Dec, so three days have started.
+        let (d0, d1, p0, p1) = (d(2026, 12, 7), d(2026, 12, 14), d(2026, 11, 30), d(2026, 12, 7));
+        let w = prev_window(d0, d1, p0, p1, d(2026, 12, 9), |day| day.and_hms_opt(14, 30, 0).unwrap().and_utc().timestamp());
+        assert!(w.partial);
+        assert_eq!(w.days, 3, "the average of the previous week is over the same three days, not seven");
+        // The cut is 14:30 on Wednesday 2 Dec, inside the previous week.
+        let prev_to = p1.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        assert_eq!(w.end(prev_to), d(2026, 12, 2).and_hms_opt(14, 30, 0).unwrap().and_utc().timestamp());
+    }
+
+    #[test]
+    fn a_finished_period_is_compared_with_the_whole_previous_one() {
+        let (d0, d1, p0, p1) = (d(2026, 11, 30), d(2026, 12, 7), d(2026, 11, 23), d(2026, 11, 30));
+        let w = prev_window(d0, d1, p0, p1, d(2026, 12, 9), |_| 0);
+        assert!(!w.partial);
+        assert_eq!(w.days, 7);
+        assert_eq!(w.end(12345), 12345);
+    }
+
+    #[test]
+    fn a_long_month_in_progress_is_cut_at_the_end_of_a_shorter_previous_one() {
+        // 31 March against February (28 days): on the 30th, the 30th day of February does not exist.
+        let (d0, d1, p0, p1) = (d(2026, 3, 1), d(2026, 4, 1), d(2026, 2, 1), d(2026, 3, 1));
+        let w = prev_window(d0, d1, p0, p1, d(2026, 3, 30), |_| 0);
+        assert!(!w.partial);
+        assert_eq!(w.days, 28);
+        let w = prev_window(d0, d1, p0, p1, d(2026, 3, 10), |day| day.and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp());
+        assert!(w.partial && w.days == 10);
+    }
 }

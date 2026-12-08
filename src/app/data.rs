@@ -7,7 +7,7 @@ use crate::i18n::Lang;
 use crate::sites;
 use crate::stats::Item;
 use crate::strings;
-use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Weekday};
+use chrono::{Datelike, Duration, Local, LocalResult, NaiveDate, TimeZone, Weekday};
 use std::collections::HashMap;
 
 /// A category as the interface needs it.
@@ -112,6 +112,22 @@ pub fn local_midnight(d: NaiveDate) -> i64 {
     d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp()
 }
 
+/// The moment `now` on the clock, on another day: 14:30 today is 14:30 yesterday, whatever the length of
+/// either day (a daylight saving change makes a day 23 or 25 hours long). A time that does not exist on that
+/// day (skipped by the clock change) moves to the first one that does.
+pub fn same_wall_time<Tz: TimeZone>(tz: &Tz, now: i64, day: NaiveDate) -> i64 {
+    let Some(t) = tz.timestamp_opt(now, 0).single().map(|d| d.time()) else { return now };
+    for shift in [0, 1, 2] {
+        let local = day.and_time(t) + Duration::hours(shift);
+        match tz.from_local_datetime(&local) {
+            LocalResult::Single(d) => return d.timestamp(),
+            LocalResult::Ambiguous(first, _) => return first.timestamp(),
+            LocalResult::None => {}
+        }
+    }
+    now
+}
+
 /// First and last-plus-one day of a week or month; `offset` 0 is the current one, -1 the previous.
 pub fn period_dates(span: Span, offset: i32, today: NaiveDate, sunday_first: bool) -> (NaiveDate, NaiveDate) {
     match span {
@@ -197,6 +213,58 @@ mod tests {
         assert_eq!(period_dates(Span::Month, -11, d(2026, 11, 21), false).0, d(2025, 12, 1));
         assert_eq!(period_dates(Span::Month, -12, d(2026, 1, 5), false).0, d(2025, 1, 1));
         assert_eq!(period_dates(Span::Month, -1, d(2026, 3, 31), false), (d(2026, 2, 1), d(2026, 3, 1)));
+    }
+
+    /// A zone whose clocks jump from 01:00 to 02:00 at `switch` (UTC seconds).
+    #[derive(Clone)]
+    struct SpringForward {
+        switch: i64,
+    }
+
+    impl TimeZone for SpringForward {
+        type Offset = chrono::FixedOffset;
+        fn from_offset(_: &Self::Offset) -> Self {
+            SpringForward { switch: 0 }
+        }
+        fn offset_from_local_date(&self, _: &NaiveDate) -> LocalResult<Self::Offset> {
+            LocalResult::Single(chrono::FixedOffset::east_opt(0).unwrap())
+        }
+        fn offset_from_local_datetime(&self, l: &chrono::NaiveDateTime) -> LocalResult<Self::Offset> {
+            let t = l.and_utc().timestamp();
+            if t < self.switch {
+                LocalResult::Single(chrono::FixedOffset::east_opt(0).unwrap())
+            } else if t - 3600 >= self.switch {
+                LocalResult::Single(chrono::FixedOffset::east_opt(3600).unwrap())
+            } else {
+                LocalResult::None
+            }
+        }
+        fn offset_from_utc_date(&self, _: &NaiveDate) -> Self::Offset {
+            chrono::FixedOffset::east_opt(0).unwrap()
+        }
+        fn offset_from_utc_datetime(&self, u: &chrono::NaiveDateTime) -> Self::Offset {
+            chrono::FixedOffset::east_opt(if u.and_utc().timestamp() >= self.switch { 3600 } else { 0 }).unwrap()
+        }
+    }
+
+    #[test]
+    fn same_time_yesterday_follows_the_clock_not_the_seconds() {
+        // The clocks move forward at 01:00 UTC on 29 March: from then on the clock is one hour ahead of UTC.
+        let switch = d(2026, 3, 29).and_hms_opt(1, 0, 0).unwrap().and_utc().timestamp();
+        let tz = SpringForward { switch };
+        // 10:00 on the clock on 30 March is 09:00 UTC. The same time on 29 March (after the change) is 09:00 UTC too.
+        let now = d(2026, 3, 30).and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp();
+        let want = d(2026, 3, 29).and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp();
+        assert_eq!(same_wall_time(&tz, now, d(2026, 3, 29)), want);
+        // The same time on 28 March (before the change, offset 0) is 10:00 UTC: two days earlier on the clock,
+        // 47 real hours earlier. Counting 2 * 86400 seconds back would be an hour off.
+        let got = same_wall_time(&tz, now, d(2026, 3, 28));
+        assert_eq!(got, d(2026, 3, 28).and_hms_opt(10, 0, 0).unwrap().and_utc().timestamp());
+        assert_eq!(now - got, 47 * 3600);
+        // A time skipped by the change (01:30 on the clock) moves to the first one that exists.
+        let skipped = d(2026, 3, 28).and_hms_opt(1, 30, 0).unwrap().and_utc().timestamp();
+        let got = same_wall_time(&tz, skipped, d(2026, 3, 29));
+        assert!(got >= switch, "{got}");
     }
 
     #[test]

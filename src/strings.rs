@@ -34,7 +34,10 @@ strings! {
         pick_date: "Pick a date", "Выбрать дату", "Обрати дату";
         no_activity_day: "No activity recorded on this day", "В этот день активность не записана", "Цього дня активність не записана";
         click_details: "Click for details", "Нажмите для подробностей", "Натисніть, щоб переглянути деталі";
-        vs_prev_day: "vs previous day", "к предыдущему дню", "до попереднього дня";
+        tip_today_by: "Today by {time}: {d}", "Сегодня к {time}: {d}", "Сьогодні до {time}: {d}";
+        tip_yesterday_by: "Yesterday by {time}: {d}", "Вчера к {time}: {d}", "Вчора до {time}: {d}";
+        tip_yesterday_all: "All of yesterday: {d}", "Весь вчерашний день: {d}", "Увесь вчорашній день: {d}";
+        tip_day: "{date}: {d}", "{date}: {d}", "{date}: {d}";
         active_time: "Active time", "Активное время", "Активний час";
         day_timeline: "Day timeline", "Лента дня", "Стрічка дня";
         by_category: "By category", "По категориям", "За категоріями";
@@ -60,8 +63,6 @@ strings! {
         period_month: "Month", "Месяц", "Місяць";
         total: "Total", "Всего", "Усього";
         avg_per_day: "Average per day", "В среднем за день", "У середньому за день";
-        vs_prev_week: "vs previous week", "к прошлой неделе", "до минулого тижня";
-        vs_prev_month: "vs previous month", "к прошлому месяцу", "до минулого місяця";
         no_comparison: "No data before", "Раньше данных нет", "Раніше даних немає";
         by_day: "By day", "По дням", "За днями";
         heatmap_title: "When you are active", "Когда вы активны", "Коли ви активні";

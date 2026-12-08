@@ -113,6 +113,58 @@ pub fn day_heading(lang: Lang, d: NaiveDate, today: NaiveDate) -> String {
     }
 }
 
+/// What a change in percent is compared with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Basis {
+    /// Today against yesterday up to the same time of day.
+    YesterdayByNow,
+    /// A finished day against the day before it.
+    PrevDay,
+    PrevWeek,
+    PrevMonth,
+    /// The current, unfinished week against the previous one up to the same day and time.
+    PrevWeekToDate,
+    PrevMonthToDate,
+}
+
+/// A comparison as a sentence, without plus or minus signs: "8% more than by this time yesterday",
+/// "На 8% меньше, чем за прошлую неделю", "Столько же, сколько вчера к этому времени".
+pub fn change_text(lang: Lang, pct: i32, basis: Basis) -> String {
+    use Basis::*;
+    let tail = match (lang, basis) {
+        (Lang::En, YesterdayByNow) => "by this time yesterday",
+        (Lang::En, PrevDay) => "the previous day",
+        (Lang::En, PrevWeek) => "the previous week",
+        (Lang::En, PrevMonth) => "the previous month",
+        (Lang::En, PrevWeekToDate) => "the previous week by this day",
+        (Lang::En, PrevMonthToDate) => "the previous month by this day",
+        (Lang::Ru, YesterdayByNow) => "вчера к этому времени",
+        (Lang::Ru, PrevDay) => "за предыдущий день",
+        (Lang::Ru, PrevWeek) => "за прошлую неделю",
+        (Lang::Ru, PrevMonth) => "за прошлый месяц",
+        (Lang::Ru, PrevWeekToDate) => "за прошлую неделю к этому дню",
+        (Lang::Ru, PrevMonthToDate) => "за прошлый месяц к этому дню",
+        (Lang::Uk, YesterdayByNow) => "вчора до цього часу",
+        (Lang::Uk, PrevDay) => "за попередній день",
+        (Lang::Uk, PrevWeek) => "за минулий тиждень",
+        (Lang::Uk, PrevMonth) => "за минулий місяць",
+        (Lang::Uk, PrevWeekToDate) => "за минулий тиждень до цього дня",
+        (Lang::Uk, PrevMonthToDate) => "за минулий місяць до цього дня",
+    };
+    let n = pct.abs();
+    match (lang, pct.signum()) {
+        (Lang::En, 0) => format!("The same as {tail}"),
+        (Lang::En, 1) => format!("{n}% more than {tail}"),
+        (Lang::En, _) => format!("{n}% less than {tail}"),
+        (Lang::Ru, 0) => format!("Столько же, сколько {tail}"),
+        (Lang::Ru, 1) => format!("На {n}% больше, чем {tail}"),
+        (Lang::Ru, _) => format!("На {n}% меньше, чем {tail}"),
+        (Lang::Uk, 0) => format!("Стільки ж, скільки {tail}"),
+        (Lang::Uk, 1) => format!("На {n}% більше, ніж {tail}"),
+        (Lang::Uk, _) => format!("На {n}% менше, ніж {tail}"),
+    }
+}
+
 /// "20 Nov" / "20 ноя" / "20 лис".
 pub fn date_short(lang: Lang, ts: i64) -> String {
     let Some(d) = Local.timestamp_opt(ts, 0).single() else { return String::new() };
@@ -133,6 +185,24 @@ pub fn date_time(lang: Lang, ts: i64, h24: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_sentences_have_no_signs() {
+        assert_eq!(change_text(Lang::Ru, 8, Basis::YesterdayByNow), "На 8% больше, чем вчера к этому времени");
+        assert_eq!(change_text(Lang::Ru, -8, Basis::YesterdayByNow), "На 8% меньше, чем вчера к этому времени");
+        assert_eq!(change_text(Lang::Ru, 0, Basis::YesterdayByNow), "Столько же, сколько вчера к этому времени");
+        assert_eq!(change_text(Lang::En, 8, Basis::YesterdayByNow), "8% more than by this time yesterday");
+        assert_eq!(change_text(Lang::Ru, 45, Basis::PrevDay), "На 45% больше, чем за предыдущий день");
+        assert_eq!(change_text(Lang::Uk, -3, Basis::PrevWeekToDate), "На 3% менше, ніж за минулий тиждень до цього дня");
+        for l in Lang::ALL {
+            for b in [Basis::YesterdayByNow, Basis::PrevDay, Basis::PrevWeek, Basis::PrevMonth, Basis::PrevWeekToDate, Basis::PrevMonthToDate] {
+                for p in [-40, 0, 7] {
+                    let s = change_text(l, p, b);
+                    assert!(!s.contains('+') && !s.contains('-') && !s.contains('−'), "{s}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn durations_in_three_languages() {

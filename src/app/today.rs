@@ -3,7 +3,7 @@
 use super::charts::{self, Seg};
 use super::data::Catalog;
 use super::widgets::{self, Icon};
-use super::data::local_midnight;
+use super::data::{local_midnight, same_wall_time};
 use super::trends::FOCUS_GAP;
 use super::{daynav, page, ranked, App};
 use crate::db::SessionRow;
@@ -17,7 +17,10 @@ pub struct TodayModel {
     pub from: i64,
     pub to: i64,
     pub total: i64,
+    /// The previous day up to the same time of day (today), or the whole previous day (a finished day).
     pub yesterday_same: i64,
+    /// The whole previous day.
+    pub prev_day_total: i64,
     pub sessions: usize,
     pub by_cat: Vec<(String, i64)>,
     pub items: Vec<ItemStat>,
@@ -78,13 +81,15 @@ impl App {
         let y_from = local_midnight(daynav::prev_day(day));
         let rows = self.load_rows(y_from, to);
         // Today is compared with the same time yesterday; a finished day with the whole previous day.
-        let prev_end = if is_today { (y_from + (self.now - from).max(0)).min(from) } else { from };
+        // "The same time" is the same time on the clock, not the same number of seconds after midnight.
+        let prev_end = if is_today { same_wall_time(&chrono::Local, self.now, daynav::prev_day(day)).clamp(y_from, from) } else { from };
         let items = ranked(self, &rows, from, to);
         let model = TodayModel {
             from,
             to,
             total: stats::total(&rows, from, to),
             yesterday_same: stats::total(&rows, y_from, prev_end),
+            prev_day_total: stats::total(&rows, y_from, from),
             sessions: rows.iter().filter(|r| r.end > from && r.start < to).count(),
             by_cat: stats::by_category(&rows, from, to),
             items,
@@ -150,17 +155,27 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         ui.label(RichText::new(fmt::duration(self.lang, m.total)).font(theme::mono(32.0)).color(p.text));
                         let change = stats::change_percent(m.total, m.yesterday_same);
-                        let mut line = match change {
-                            Some(c) => format!("{}{}% {}", if c > 0 { "+" } else { "" }, c, if is_today { yesterday_phrase(self) } else { t.vs_prev_day }),
-                            None => String::new(),
+                        let sessions = if m.sessions > 0 { t.sessions_n.replace("{n}", &m.sessions.to_string()) } else { String::new() };
+                        let basis = if is_today { fmt::Basis::YesterdayByNow } else { fmt::Basis::PrevDay };
+                        let phrase = change.map(|c| fmt::change_text(self.lang, c, basis)).unwrap_or_default();
+                        // The number of sessions goes after the comparison, or under it when the card is too narrow.
+                        let width_of = |ui: &Ui, text: &str| ui.painter().layout_no_wrap(text.to_string(), theme::reg(12.0), p.muted).size().x;
+                        let sep = "  ·  ";
+                        let one_line = phrase.is_empty() || sessions.is_empty() || width_of(ui, &phrase) + width_of(ui, sep) + width_of(ui, &sessions) <= ui.available_width();
+                        let resp = if one_line && !phrase.is_empty() && !sessions.is_empty() {
+                            theme::hint(ui, &format!("{phrase}{sep}{sessions}"), p)
+                        } else {
+                            let r = if phrase.is_empty() { None } else { Some(theme::hint(ui, &phrase, p)) };
+                            let r2 = if sessions.is_empty() { None } else { Some(theme::hint(ui, &sessions, p)) };
+                            r.or(r2).unwrap_or_else(|| theme::hint(ui, "", p))
                         };
-                        if m.sessions > 0 {
-                            if !line.is_empty() {
-                                line.push_str("  ·  ");
-                            }
-                            line.push_str(&t.sessions_n.replace("{n}", &m.sessions.to_string()));
+                        if !phrase.is_empty() {
+                            resp.on_hover_ui(|ui| {
+                                for line in self.comparison_lines(&m, is_today, day) {
+                                    ui.label(RichText::new(line).font(theme::reg(12.5)).color(p.text));
+                                }
+                            });
                         }
-                        theme::hint(ui, &line, p);
                     });
                 },
                 |ui| {
@@ -306,14 +321,22 @@ impl App {
         });
     }
 
+    /// The figures behind the comparison, for the tooltip.
+    fn comparison_lines(&self, m: &TodayModel, is_today: bool, day: chrono::NaiveDate) -> Vec<String> {
+        let t = self.s();
+        let fill = |tpl: &str, time: &str, d: i64| tpl.replace("{time}", time).replace("{date}", time).replace("{d}", &fmt::duration(self.lang, d));
+        if is_today {
+            let clock = fmt::clock(self.now, self.h24());
+            vec![fill(t.tip_today_by, &clock, m.total), fill(t.tip_yesterday_by, &clock, m.yesterday_same), fill(t.tip_yesterday_all, "", m.prev_day_total)]
+        } else {
+            let prev = daynav::prev_day(day);
+            vec![fill(t.tip_day, &fmt::day_month(self.lang, day), m.total), fill(t.tip_day, &fmt::day_month(self.lang, prev), m.yesterday_same)]
+        }
+    }
+
     fn top_items(&self, ui: &mut Ui, p: &Pal, m: &TodayModel) {
         item_rows(ui, p, self.lang, &self.cat, &m.items, 10, m.total);
     }
-}
-
-/// "vs yesterday" in the current language.
-fn yesterday_phrase(app: &App) -> &'static str {
-    app.lang.pick("vs yesterday", "к вчера", "до вчора")
 }
 
 fn notice(ui: &mut Ui, p: &Pal, title: &str, body: &str, accent: egui::Color32) {
