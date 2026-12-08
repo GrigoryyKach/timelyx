@@ -151,19 +151,30 @@ impl App {
                     Some(c) => fmt::change_text(self.lang, c, basis),
                     None => t.no_comparison.to_string(),
                 };
-                stat_card(&mut cols[0], p, t.total, &fmt::duration(self.lang, m.total), &say(stats::change_percent(m.total, m.prev_total)));
+                // All four cards are as tall as the tallest: the height measured last frame is the minimum now.
+                // Keyed by language and width: a wider window or a shorter language needs a fresh measurement.
+                let id = cols[0].make_persistent_id(("trend-card-height", self.lang.code(), cols[0].available_width().round() as i32));
+                let min_h = cols[0].ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(76.0);
+                let tallest = std::cell::Cell::new(0.0f32);
+                let card = |ui: &mut Ui, title: &str, value: &str, meta: &str| tallest.set(tallest.get().max(stat_card(ui, p, min_h, title, value, meta)));
+                card(&mut cols[0], t.total, &fmt::duration(self.lang, m.total), &say(stats::change_percent(m.total, m.prev_total)));
                 let avg = m.total / m.days_counted;
-                stat_card(&mut cols[1], p, t.avg_per_day, &fmt::duration(self.lang, avg), &say(stats::change_percent(avg, m.prev_total / m.prev_days.max(1))));
+                card(&mut cols[1], t.avg_per_day, &fmt::duration(self.lang, avg), &say(stats::change_percent(avg, m.prev_total / m.prev_days.max(1))));
                 match &m.focus {
                     Some(f) => {
                         let cat = self.cat.category(self.lang, &f.category);
-                        stat_card(&mut cols[2], p, t.longest_focus, &fmt::duration(self.lang, f.secs()), &format!("{} · {} {}", cat.name, fmt::date_short(self.lang, f.start), fmt::clock(f.start, self.h24())));
+                        card(&mut cols[2], t.longest_focus, &fmt::duration(self.lang, f.secs()), &format!("{} · {} {}", cat.name, fmt::date_short(self.lang, f.start), fmt::clock(f.start, self.h24())));
                     }
-                    None => stat_card(&mut cols[2], p, t.longest_focus, "–", t.focus_none),
+                    None => card(&mut cols[2], t.longest_focus, "–", t.focus_none),
                 }
                 match m.busiest {
-                    Some((d, s)) => stat_card(&mut cols[3], p, t.busiest_day, &fmt::duration(self.lang, s), &fmt::date_with_weekday(self.lang, d + 3600)),
-                    None => stat_card(&mut cols[3], p, t.busiest_day, "–", t.focus_none),
+                    Some((d, s)) => card(&mut cols[3], t.busiest_day, &fmt::duration(self.lang, s), &fmt::date_with_weekday(self.lang, d + 3600)),
+                    None => card(&mut cols[3], t.busiest_day, "–", t.focus_none),
+                }
+                let ctx = cols[0].ctx().clone();
+                if (ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) - tallest.get()).abs() > 0.5 {
+                    ctx.data_mut(|d| d.insert_temp(id, tallest.get()));
+                    ctx.request_repaint();
                 }
             });
             ui.add_space(24.0);
@@ -263,15 +274,27 @@ fn period_label(lang: crate::i18n::Lang, span: Span, d0: chrono::NaiveDate, d1: 
     }
 }
 
-fn stat_card(ui: &mut Ui, p: &Pal, title: &str, value: &str, meta: &str) {
-    theme::card(p).inner_margin(Margin::same(16)).show(ui, |ui| {
+/// One figure card. `min_h` pads it to the height of the tallest card; the return value is the height it needs by
+/// itself, which is what the others are measured against.
+fn stat_card(ui: &mut Ui, p: &Pal, min_h: f32, title: &str, value: &str, meta: &str) -> f32 {
+    let mut pad = 0.0;
+    let out = theme::card(p).inner_margin(Margin::same(16)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.set_min_height(76.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        theme::hint(ui, title, p);
-        ui.label(RichText::new(value).font(theme::mono(22.0)).color(p.text));
-        ui.add(egui::Label::new(RichText::new(meta).font(theme::reg(12.0)).color(p.muted)).wrap());
+        // `ui.columns` lays its children out justified, which spreads the letters of a wrapped line apart.
+        ui.with_layout(Layout::top_down(egui::Align::Min), |ui| {
+            theme::hint(ui, title, p);
+            ui.label(RichText::new(value).font(theme::mono(22.0)).color(p.text));
+            ui.add(egui::Label::new(RichText::new(meta).font(theme::reg(12.0)).color(p.muted)).wrap());
+        });
+        // The frame is 32 taller than its content (the padding) plus the border; fill up to the common height.
+        let used = ui.min_rect().height() + 32.0;
+        if used < min_h {
+            pad = min_h - used;
+            ui.add_space(pad);
+        }
     });
+    out.response.rect.height() - pad
 }
 
 #[cfg(test)]
